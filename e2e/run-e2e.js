@@ -9,7 +9,42 @@ const CONTEXT_MODULE_PATH = pathToFileURL(
   path.join(ROOT, 'node_modules', '@actions', 'github', 'lib', 'context.js'),
 ).href;
 
+const commentSha = '0123456789abcdef0123456789abcdef01234567';
+const permissionCheck = {
+  method: 'GET',
+  path: '/repos/base-owner/repo/collaborators/reviewer/permission',
+  statusCode: 200,
+  responseBody: { permission: 'write', user: { id: 17 } },
+};
+function pullRequest(sha) {
+  return {
+    method: 'GET',
+    path: '/repos/base-owner/repo/pulls/42',
+    statusCode: 200,
+    responseBody: { state: 'open', head: { sha } },
+  };
+}
+
 const scenarios = [
+  {
+    name: 'comment approves the current head via read-only API calls',
+    eventName: 'issue_comment',
+    fixtureFile: 'pr-comment.json',
+    approvalMode: 'comment',
+    expectedExitCode: 0,
+    expectedSha: commentSha,
+    expectedOutputParts: [],
+    expectedApiCalls: [permissionCheck, pullRequest(commentSha)],
+  },
+  {
+    name: 'both mode rejects a comment for a previous head',
+    eventName: 'issue_comment',
+    fixtureFile: 'pr-comment.json',
+    approvalMode: 'both',
+    expectedExitCode: 1,
+    expectedOutputParts: ['does not match the current PR head'],
+    expectedApiCalls: [permissionCheck, pullRequest('b'.repeat(40))],
+  },
   {
     name: 'fork PR without label fails',
     eventName: 'pull_request',
@@ -46,12 +81,11 @@ const scenarios = [
       'Pull request has the "safe to test" label, changes are approved.',
       'Removed the "safe to test" label from pull request. Every change must be re-approved.',
     ],
-    expectedApiCall: {
+    expectedApiCalls: [{
       method: 'DELETE',
       path: '/repos/base-owner/repo/issues/42/labels/safe%20to%20test',
-      authorization: 'token test-token',
       statusCode: 204,
-    },
+    }],
   },
 ];
 
@@ -72,7 +106,11 @@ let failed = 0;
     const payload = fs.readFileSync(fixturePath, 'utf8');
     const { eventPath, tempDir } = writeEventPayload(payload);
 
+    const outputPath = path.join(tempDir, 'output');
+    fs.writeFileSync(outputPath, '');
     const restoreEnv = withScenarioEnv({
+      outputPath,
+      approvalMode: scenario.approvalMode || 'label',
       eventName: scenario.eventName,
       eventPath,
       inputLabel: scenario.inputLabel || 'safe to test',
@@ -80,7 +118,7 @@ let failed = 0;
     });
 
     process.exitCode = 0;
-    mockApi.expectedApiCall = scenario.expectedApiCall || null;
+    mockApi.expectedApiCalls = scenario.expectedApiCalls || [];
     mockApi.calls.length = 0;
 
     try {
@@ -98,13 +136,20 @@ let failed = 0;
       const outputMatches = outputIncludesPartsInOrder(output, scenario.expectedOutputParts);
       const apiMatches = validateApiExpectation(scenario, mockApi.calls);
 
-      if (codeMatches && outputMatches && apiMatches.ok) {
+      const stepOutput = fs.readFileSync(outputPath, 'utf8');
+      const sha = /^head-sha<<([^\r\n]+)\r?\n([a-f0-9]{40})\r?\n\1\r?\n$/.exec(stepOutput)?.[2];
+      const shaMatches = scenario.expectedExitCode === 0
+        ? sha && sha === (scenario.expectedSha || JSON.parse(payload).pull_request.head.sha)
+        : stepOutput === '';
+
+      if (codeMatches && outputMatches && apiMatches.ok && shaMatches) {
         console.log(`PASS: ${scenario.name}`);
         continue;
       }
 
       failed += 1;
       console.error(`FAIL: ${scenario.name}`);
+      if (!shaMatches) console.error(`Unexpected GITHUB_OUTPUT: ${JSON.stringify(stepOutput)}`);
       if (!codeMatches) {
         console.error(`Expected exit code: ${scenario.expectedExitCode}, actual: ${exitCode}`);
       }
@@ -137,12 +182,14 @@ let failed = 0;
   console.log(`\nAll ${scenarios.length} e2e scenarios passed.`);
 })();
 
-function withScenarioEnv({ eventName, eventPath, inputLabel, inputRequireReapproval }) {
+function withScenarioEnv({ eventName, eventPath, outputPath, approvalMode, inputLabel, inputRequireReapproval }) {
   const envsToSet = {
     GITHUB_ACTIONS: 'true',
     GITHUB_EVENT_NAME: eventName,
     GITHUB_EVENT_PATH: eventPath,
     GITHUB_REPOSITORY: 'base-owner/repo',
+    GITHUB_OUTPUT: outputPath,
+    'INPUT_APPROVAL-MODE': approvalMode,
     INPUT_LABEL: inputLabel,
     'INPUT_REQUIRE-REAPPROVAL': inputRequireReapproval,
     'INPUT_REPO-TOKEN': 'test-token',
@@ -223,46 +270,16 @@ function outputIncludesPartsInOrder(output, expectedParts) {
 }
 
 function validateApiExpectation(scenario, calls) {
-  if (!scenario.expectedApiCall) {
-    if (calls.length > 0) {
-      return {
-        ok: false,
-        message: 'expected no API calls but at least one call was observed',
-      };
+  const expected = scenario.expectedApiCalls || [];
+  if (calls.length !== expected.length) {
+    return { ok: false, message: `expected ${expected.length} API calls, got ${calls.length}` };
+  }
+  for (const [index, call] of calls.entries()) {
+    if (call.method !== expected[index].method || call.path !== expected[index].path
+        || call.authorization !== 'token test-token') {
+      return { ok: false, message: `unexpected API call at index ${index}` };
     }
-
-    return { ok: true };
   }
-
-  if (calls.length !== 1) {
-    return {
-      ok: false,
-      message: `expected exactly one API call but got ${calls.length}`,
-    };
-  }
-
-  const call = calls[0];
-  if (call.method !== scenario.expectedApiCall.method) {
-    return {
-      ok: false,
-      message: `expected method ${scenario.expectedApiCall.method}, got ${call.method}`,
-    };
-  }
-
-  if (call.path !== scenario.expectedApiCall.path) {
-    return {
-      ok: false,
-      message: `expected path ${scenario.expectedApiCall.path}, got ${call.path}`,
-    };
-  }
-
-  if (call.authorization !== scenario.expectedApiCall.authorization) {
-    return {
-      ok: false,
-      message: `expected authorization ${scenario.expectedApiCall.authorization}, got ${call.authorization}`,
-    };
-  }
-
   return { ok: true };
 }
 
@@ -276,7 +293,7 @@ function writeEventPayload(payload) {
 function startMockApi() {
   const calls = [];
   const state = {
-    expectedApiCall: null,
+    expectedApiCalls: [],
     calls,
   };
 
@@ -288,7 +305,7 @@ function startMockApi() {
     };
     calls.push(call);
 
-    const expectedApiCall = state.expectedApiCall;
+    const expectedApiCall = state.expectedApiCalls[calls.length - 1];
     if (!expectedApiCall) {
       res.statusCode = 500;
       res.end(JSON.stringify({ message: 'Unexpected API call.' }));
@@ -318,11 +335,8 @@ function startMockApi() {
       resolve({
         baseUrl,
         calls,
-        get expectedApiCall() {
-          return state.expectedApiCall;
-        },
-        set expectedApiCall(value) {
-          state.expectedApiCall = value;
+        set expectedApiCalls(value) {
+          state.expectedApiCalls = value;
         },
         stop() {
           return new Promise((stopResolve) => {

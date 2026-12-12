@@ -1,0 +1,12 @@
+{
+  "action": "created",
+  "issue": {
+    "number": 42,
+    "pull_request": { "url": "https://api.github.com/repos/base-owner/repo/pulls/42" }
+  },
+  "comment": {
+    "user": { "login": "reviewer", "id": 17 },
+    "body": "/safe-to-test 0123456789abcdef0123456789abcdef01234567"
+  },
+  "repository": { "full_name": "base-owner/repo" }
+}
