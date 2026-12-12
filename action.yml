@@ -6,7 +6,7 @@ inputs:
     required: false
     default: 'safe to test'
   require-reapproval:
-    description: 'When `true`, removes the label on every workflow run to force re-review of each workflow run. When you set this to `false`, an attacker could push malicious code after you marked the code as safe with the label.'
+    description: 'Automatically remove the label so it can be applied again. Fork PRs require a matching labeled event even when this is false.'
     required: false
     default: 'true'
   repo-token:

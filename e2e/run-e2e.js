@@ -16,7 +16,7 @@ const scenarios = [
     fixtureFile: 'fork-missing-label.json',
     expectedExitCode: 1,
     expectedOutputParts: [
-      'Pull request does not have the "safe to test" label.',
+      'This event did not add the "safe to test" label.',
     ],
   },
   {
@@ -29,9 +29,17 @@ const scenarios = [
     ],
   },
   {
-    name: 'synchronize removes default label via API then allows current run and requires reapproval next run',
+    name: 'synchronize with a stale label fails without removing it',
     eventName: 'pull_request_target',
     fixtureFile: 'fork-with-default-label.json',
+    inputRequireReapproval: 'true',
+    expectedExitCode: 1,
+    expectedOutputParts: ['This event did not add the "safe to test" label.'],
+  },
+  {
+    name: 'labeled with the configured label passes and removes it',
+    eventName: 'pull_request_target',
+    fixtureFile: 'fork-labeled.json',
     inputRequireReapproval: 'true',
     expectedExitCode: 0,
     expectedOutputParts: [
