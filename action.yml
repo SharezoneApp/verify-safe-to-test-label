@@ -1,18 +1,25 @@
 name: 'Verify "safe to test" label'
-description: 'Secure pull_request_target workflows by requiring maintainer approval for fork-based PRs.'
+description: 'Gate fork PRs with a label or a /safe-to-test comment naming an exact commit.'
 inputs:
+  approval-mode:
+    description: 'Allow label, comment, or both (either method) for fork PRs.'
+    required: false
+    default: 'label'
   label:
-    description: 'The name of the label required to pass the check. Always passes if the pull request is not from a fork.'
+    description: 'The required label name for label approvals.'
     required: false
     default: 'safe to test'
   require-reapproval:
-    description: 'By default, require a new label assignment and remove the label. With `false`, subsequent pushes pass while the label remains on the PR.'
+    description: 'Require a fresh label assignment and remove the label. With false, label approval persists. Comment approvals always apply to one SHA.'
     required: false
     default: 'true'
   repo-token:
-    description: 'The GitHub token used to manage labels when require-reapproval is `true`'
+    description: 'Token for label removal or reading the PR and checking comment author permissions.'
     required: false
     default: ${{ github.token }}
+outputs:
+  head-sha:
+    description: 'Exact PR head SHA to check out after the gate succeeds.'
 runs:
   using: 'node24'
   main: 'index.js'

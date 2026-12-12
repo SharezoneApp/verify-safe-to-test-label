@@ -6,6 +6,8 @@ By default, this action passes for fork pull requests only when the triggering e
 
 If you are using `pull_request_target` in your workflows, there is a high probability your repository is [vulnerable to secret exfiltration](https://securitylab.github.com/resources/github-actions-preventing-pwn-requests/). This action acts as a manual "Gatekeeper" to protect your infrastructure.
 
+To approve a specific revision, use [comment approval](#approve-a-specific-commit) with `/safe-to-test <full-commit-sha>`. Set `approval-mode` to `comment` to require this for forks, or `both` to accept either a label or a comment.
+
 ## Quick Start
 
 1.  Add the `labeled` type to your `pull_request_target` trigger.
@@ -79,13 +81,78 @@ jobs:
       # [... steps for linux tests]
 ```
 
+## Approve a specific commit
+
+Copy the full SHA of the commit you reviewed. Post a new comment on the PR conversation containing only the command and that SHA. For example, replace the sample SHA below with yours.
+
+```text
+/safe-to-test 0123456789abcdef0123456789abcdef01234567
+```
+
+The action checks the [comment author's current repository permission](https://docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user) and requires write access or higher in the base repository. It then verifies that the PR is open and its current head matches the full 40-character SHA. If the head changed, review the new commit and post a new command. Edits, review comments on lines of code, and ordinary issues cannot approve a PR.
+
+### Workflow
+
+Use a reviewed commit of this action that includes comment support in place of `<full-commit-sha>`. The v2.0.1 pin in the label examples predates this feature. Put the workflow on the base repository's default branch so it can receive [issue_comment events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment).
+
+```yaml
+on:
+  issue_comment:
+    types: [created]
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  gate:
+    if: >-
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+       startsWith(github.event.comment.body, '/safe-to-test')) ||
+      (github.event_name == 'pull_request_target' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      head-sha: ${{ steps.verify.outputs.head-sha }}
+    steps:
+      - id: verify
+        uses: nilsreichardt/verify-safe-to-test-label@<full-commit-sha>
+        with:
+          approval-mode: comment
+
+  checkout:
+    needs: gate
+    if: needs.gate.outputs.head-sha != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ needs.gate.outputs.head-sha }}
+          persist-credentials: false
+```
+
+The example keeps automatic runs for same-repository PRs. Every comment run, including on a same-repository PR, must pass the author and SHA checks. The job filter avoids runs for unrelated comments. The action fails if called directly with an invalid comment.
+
+To accept **either** method, set `approval-mode: both`, add `labeled` to the `pull_request_target` types, replace the second parenthesized condition with `github.event_name == 'pull_request_target'`, and grant the gate job `pull-requests: write` for automatic label removal. Only `comment` mode requires an explicit SHA for every fork approval. The `require-reapproval` input affects only the label path.
+
+### Output
+
+Use `head-sha` for every PR checkout. In the same job, use `ref: ${{ steps.verify.outputs.head-sha }}`. Across jobs, pass it through `needs` as shown above. A comment run returns the SHA in the verified command. A PR event returns its recorded head SHA. Never fall back to a branch or merge ref if the output is missing. A later push cannot change a checkout pinned to this SHA.
+
+Approval identifies a revision. It does not make the code safe to execute with secrets or a write token. Keep the workflow and action trusted, and keep untrusted code isolated from privileged steps. Re-running a comment event checks the original command against current permissions and the current PR head. Editing or deleting a comment does not revoke a run.
+
 ## Inputs
 
 | Name                 | Description                                                                                                                                                                                       | Default        |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| `approval-mode` | Fork approval method. Choose `label`, `comment`, or `both` (either). | `label` |
 | `label`              | The name of the label required to pass the check. Always passes if the pull request is not from a fork.                                                                                           | `safe to test` |
-| `require-reapproval` | By default, require a new label assignment and remove the label. With `false`, subsequent pushes pass while the label remains on the PR. | `true`         |
-| `repo-token`         | Token used to remove labels when `require-reapproval=true`. Requires `pull-requests: write`                                                                                                       | `github.token` |
+| `require-reapproval` | For label approval, require a new assignment and remove the label. With `false`, subsequent pushes pass while labeled. Comments always apply to one SHA. | `true`         |
+| `repo-token` | Token for label removal or reading the PR and commenter permissions. | `github.token` |
 
 ## Motivation: The "Pwn Request"
 
@@ -123,7 +190,7 @@ The action requires the smallest possible permissions:
 | ---------------------- | ---------------------------------------------------------------- |
 | `pull-requests: write` | Required only to remove the label when `require-reapproval=true` |
 
-No other permissions are used or needed.
+Comment checks need `pull-requests: read` and repository metadata read access (included with `GITHUB_TOKEN`). Checkout separately needs `contents: read`.
 
 ## Security
 
@@ -134,9 +201,10 @@ For that reason, the design goal is to make the behavior easy to understand and 
 
 The action only:
 
-1. Reads pull request metadata (labels)
+1. Reads the PR event or verifies a new approval comment using the GitHub REST API
 2. By default, fails the gate for forks unless the event added the required label
 3. Optionally removes the label via the GitHub REST API
+4. Returns the selected commit SHA after a successful check
 
 ### What this action does **not** do
 
@@ -165,7 +233,7 @@ No third-party runtime dependencies are included.
 The source code is intentionally small and readable so it can be reviewed quickly.
 Maintainers are encouraged to audit the action before use. The full behavior is contained in a single file: [index.js](./index.js)
 
-Because the action performs only label inspection and a single GitHub API call, a manual review typically takes only a few minutes.
+Label approval makes at most one API call to remove the label. Comment approval reads the author’s permissions and the PR without modifying either.
 
 The behavior is fully unit-tested, and tests verify the label validation and permission handling logic.
 

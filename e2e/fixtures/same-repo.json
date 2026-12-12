@@ -1,6 +1,7 @@
 {
   "pull_request": {
     "head": {
+      "sha": "0123456789abcdef0123456789abcdef01234567",
       "repo": {
         "full_name": "base-owner/repo"
       }
