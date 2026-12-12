@@ -9,7 +9,7 @@ If you are using `pull_request_target` in your workflows, there is a high probab
 ## Quick Start
 
 1.  Add the `labeled` type to your `pull_request_target` trigger.
-2.  Add `nilsreichardt/verify-safe-to-test-label@7f5c1dbd7c0f385c4b291f870240559cc7800e01` to the start of your job, before checking out or executing PR code.
+2.  Add `nilsreichardt/verify-safe-to-test-label@6c51aed2de0157f92bea4ff3e4c4dfc0f34d3540` to the start of your job, before checking out or executing PR code.
 3.  Pin checkout to `github.event.pull_request.head.sha` as shown below. A branch name or merge ref can change after labeling.
 
 ```yaml
@@ -32,7 +32,7 @@ jobs:
       # 1. Check the label assignment for fork PRs.
       # If the PR is not from a fork, the action will always pass and code is considered as safe to execute.
       - name: Ensure PR has "safe to test" label, if PR is from a fork
-        uses: nilsreichardt/verify-safe-to-test-label@7f5c1dbd7c0f385c4b291f870240559cc7800e01
+        uses: nilsreichardt/verify-safe-to-test-label@6c51aed2de0157f92bea4ff3e4c4dfc0f34d3540
         with:
           label: "safe to test" # optional, default is "safe to test"
           require-reapproval: true # optional, default is true.
@@ -64,7 +64,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Ensure PR has "safe to test" label, if PR is from a fork
-        uses: nilsreichardt/verify-safe-to-test-label@7f5c1dbd7c0f385c4b291f870240559cc7800e01
+        uses: nilsreichardt/verify-safe-to-test-label@6c51aed2de0157f92bea4ff3e4c4dfc0f34d3540
 
   macos-tests:
     needs: verify-safe-to-test-label # This job will only run if the verify-safe-to-test-label job passes
