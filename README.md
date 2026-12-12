@@ -2,14 +2,15 @@
 
 <a href="https://codecov.io/gh/nilsreichardt/verify-safe-to-test-label"><img src="https://codecov.io/gh/nilsreichardt/verify-safe-to-test-label/branch/main/graph/badge.svg" alt="codecov"></a>
 
-A GitHub Action that verifies if the `safe to test` label is assigned to a Pull Request before running sensitive steps. By default, every new workflow run requires a new assignment of the label to prevent an attacker from pushing malicious code after you marked the code as safe with the label.
+For fork pull requests, this action passes only when the triggering event adds the configured `safe to test` label. A push cannot inherit approval while the label is still present. Same-repository pull requests run automatically without a label.
 
 If you are using `pull_request_target` in your workflows, there is a high probability your repository is [vulnerable to secret exfiltration](https://securitylab.github.com/resources/github-actions-preventing-pwn-requests/). This action acts as a manual "Gatekeeper" to protect your infrastructure.
 
 ## Quick Start
 
 1.  Add the `labeled` type to your `pull_request_target` trigger.
-2.  Add `nilsreichardt/verify-safe-to-test-label@a65b1d76a873fe060b8ece697f238ef8805e6e23` to the start of your job.
+2.  Add `nilsreichardt/verify-safe-to-test-label@a65b1d76a873fe060b8ece697f238ef8805e6e23` to the start of your job, before checking out or executing PR code.
+3.  Pin checkout to `github.event.pull_request.head.sha` as shown below. A branch name or merge ref can change after labeling.
 
 ```yaml
 on:
@@ -28,7 +29,7 @@ jobs:
       contents: read # Recommended for actions/checkout action, see https://github.com/actions/checkout?tab=readme-ov-file#recommended-permissions
       pull-requests: write # Required when require-reapproval=true
     steps:
-      # 1. Check the gate (and reset it on every workflow run when require-reapproval=true)
+      # 1. Check the label assignment for fork PRs.
       # If the PR is not from a fork, the action will always pass and code is considered as safe to execute.
       - name: Ensure PR has "safe to test" label, if PR is from a fork
         uses: nilsreichardt/verify-safe-to-test-label@a65b1d76a873fe060b8ece697f238ef8805e6e23
@@ -51,7 +52,7 @@ jobs:
 
 ### Workflow with multiple jobs
 
-If you have multiple jobs in your workflow, you can have a job that verifies the label and other jobs require this job to pass.
+Every job that checks out or executes PR code must run the gate first or depend on a successful gate job using `needs`.
 
 ```yaml
 # [...]
@@ -83,7 +84,7 @@ jobs:
 | Name                 | Description                                                                                                                                                                                       | Default        |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
 | `label`              | The name of the label required to pass the check. Always passes if the pull request is not from a fork.                                                                                           | `safe to test` |
-| `require-reapproval` | Remove the label on every workflow run to force re-review of new commits. When you set this to `false`, an attacker could push malicious code _after_ you marked the code as safe with the label. | `true`         |
+| `require-reapproval` | Automatically remove the label so it can be applied again. With `false`, remove it manually. Fork PRs always require a matching `labeled` event. | `true`         |
 | `repo-token`         | Token used to remove labels when `require-reapproval=true`. Requires `pull-requests: write`                                                                                                       | `github.token` |
 
 ## Motivation: The "Pwn Request"
@@ -108,11 +109,11 @@ The safest path is using the standard `pull_request` trigger, but this hides sec
 
 The **Label Gate** solution allows you to keep `pull_request_target` while adding a human-in-the-loop:
 
-1.  A contributor submits a PR.
+1.  A contributor submits a PR from a fork.
 2.  The CI runs but **fails immediately** at the `verify` step.
 3.  A maintainer reviews the code. If it's safe, they add the `safe to test` label.
-4.  After the label assignment, the workflow is re-triggered. Now the action passes, and secrets are exposed only to the code you've vetted.
-5.  By default, after the workflow run, the label is removed again to require a new assignment for the next workflow run.
+4.  The matching `labeled` event passes the gate. Its head SHA can differ from the reviewed commit if someone pushed between review and labeling.
+5.  By default, the action removes the label so it can be applied again.
 
 ## Required Permissions
 
@@ -134,7 +135,7 @@ For that reason, the design goal is to make the behavior easy to understand and 
 The action only:
 
 1. Reads pull request metadata (labels)
-2. Fails the workflow if the required label is missing
+2. Fails the gate for forks unless the event added the required label
 3. Optionally removes the label via the GitHub REST API
 
 ### What this action does **not** do

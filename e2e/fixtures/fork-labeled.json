@@ -1,0 +1,14 @@
+{
+  "action": "labeled",
+  "label": { "name": "safe to test" },
+  "pull_request": {
+    "number": 42,
+    "head": {
+      "sha": "1111111111111111111111111111111111111111",
+      "repo": { "full_name": "fork-owner/repo" }
+    },
+    "base": { "repo": { "full_name": "base-owner/repo" } },
+    "labels": [{ "name": "safe to test" }]
+  },
+  "repository": { "full_name": "base-owner/repo" }
+}

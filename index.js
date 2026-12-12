@@ -57,7 +57,7 @@ function failIfLabelIsNotPresent(core, context) {
     const isLabelPresent = checkLabel(context, labelName);
     if (!isLabelPresent) {
         core.setFailed(
-            `Pull request does not have the "${labelName}" label. ` +
+            `This event did not add the "${labelName}" label. ` +
             `Code owners must add the "${labelName}" label to the pull request before the workflow can run.`
         );
         return { labelName: undefined, isLabelPresent: false };
@@ -133,13 +133,9 @@ function getRepositoryNames(context) {
 }
 
 function checkLabel(context, labelName) {
-    const pullRequest = context.payload.pull_request;
-
-    if (!Array.isArray(pullRequest.labels)) {
-        return false;
-    }
-
-    return pullRequest.labels.some((label) => isObject(label) && label.name === labelName);
+    // A synchronize event can still list the label while removal is pending.
+    const { action, label } = context.payload;
+    return action === 'labeled' && label?.name === labelName;
 }
 
 async function removeLabel({ context, github, token, labelName }) {
