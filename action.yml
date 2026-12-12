@@ -6,7 +6,7 @@ inputs:
     required: false
     default: 'safe to test'
   require-reapproval:
-    description: 'Automatically remove the label so it can be applied again. Fork PRs require a matching labeled event even when this is false.'
+    description: 'By default, require a new label assignment and remove the label. With `false`, subsequent pushes pass while the label remains on the PR.'
     required: false
     default: 'true'
   repo-token:

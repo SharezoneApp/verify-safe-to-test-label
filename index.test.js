@@ -33,7 +33,8 @@ describe('verify-safe-to-test-label', () => {
         ['opened', undefined, 'true'],
         ['reopened', undefined, 'true'],
         ['synchronize', undefined, 'true'],
-        ['synchronize', undefined, 'false'],
+        ['synchronize', undefined, ''],
+        ['synchronize', undefined, 'invalid'],
         ['labeled', { name: 'other' }, 'true'],
         ['labeled', undefined, 'true'],
         ['unlabeled', { name: 'safe to test' }, 'true'],
@@ -47,6 +48,23 @@ describe('verify-safe-to-test-label', () => {
         await run({ core, github });
 
         expect(core.setFailed).toHaveBeenCalledWith(expect.stringContaining('This event did not add'));
+        expect(github.getOctokit).not.toHaveBeenCalled();
+    });
+
+    test.each([
+        [[{ name: 'approved' }], 0],
+        [[{ name: 'other' }], 1],
+        [[], 1],
+        [null, 1],
+    ])('persistent approval on synchronize checks current labels %j', async (labels, failures) => {
+        const core = createCoreMock();
+        core.getInput.mockImplementation(name => name === 'label' ? 'approved' : 'false');
+        const payload = createForkPayload(labels, { action: 'synchronize' });
+        const github = createGithubMock('pull_request_target', payload);
+
+        await run({ core, github });
+
+        expect(core.setFailed).toHaveBeenCalledTimes(failures);
         expect(github.getOctokit).not.toHaveBeenCalled();
     });
 

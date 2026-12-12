@@ -2,7 +2,7 @@
 
 <a href="https://codecov.io/gh/nilsreichardt/verify-safe-to-test-label"><img src="https://codecov.io/gh/nilsreichardt/verify-safe-to-test-label/branch/main/graph/badge.svg" alt="codecov"></a>
 
-For fork pull requests, this action passes only when the triggering event adds the configured `safe to test` label. A push cannot inherit approval while the label is still present. Same-repository pull requests run automatically without a label.
+By default, this action passes for fork pull requests only when the triggering event adds the configured `safe to test` label. A push cannot inherit approval while the label is still present. Same-repository pull requests run automatically without a label.
 
 If you are using `pull_request_target` in your workflows, there is a high probability your repository is [vulnerable to secret exfiltration](https://securitylab.github.com/resources/github-actions-preventing-pwn-requests/). This action acts as a manual "Gatekeeper" to protect your infrastructure.
 
@@ -84,7 +84,7 @@ jobs:
 | Name                 | Description                                                                                                                                                                                       | Default        |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
 | `label`              | The name of the label required to pass the check. Always passes if the pull request is not from a fork.                                                                                           | `safe to test` |
-| `require-reapproval` | Automatically remove the label so it can be applied again. With `false`, remove it manually. Fork PRs always require a matching `labeled` event. | `true`         |
+| `require-reapproval` | By default, require a new label assignment and remove the label. With `false`, subsequent pushes pass while the label remains on the PR. | `true`         |
 | `repo-token`         | Token used to remove labels when `require-reapproval=true`. Requires `pull-requests: write`                                                                                                       | `github.token` |
 
 ## Motivation: The "Pwn Request"
@@ -135,7 +135,7 @@ For that reason, the design goal is to make the behavior easy to understand and 
 The action only:
 
 1. Reads pull request metadata (labels)
-2. Fails the gate for forks unless the event added the required label
+2. By default, fails the gate for forks unless the event added the required label
 3. Optionally removes the label via the GitHub REST API
 
 ### What this action does **not** do

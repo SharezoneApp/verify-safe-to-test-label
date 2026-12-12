@@ -54,10 +54,14 @@ function isForkPullRequest(context) {
 
 function failIfLabelIsNotPresent(core, context) {
     const labelName = normalizeLabel(core.getInput('label'));
-    const isLabelPresent = checkLabel(context, labelName);
+    const reapproval = requiresReapproval(core);
+    const labels = context.payload.pull_request.labels;
+    const isLabelPresent = reapproval
+        ? checkLabel(context, labelName)
+        : Array.isArray(labels) && labels.some(label => label?.name === labelName);
     if (!isLabelPresent) {
         core.setFailed(
-            `This event did not add the "${labelName}" label. ` +
+            (reapproval ? `This event did not add the "${labelName}" label. ` : `Pull request does not have the "${labelName}" label. `) +
             `Code owners must add the "${labelName}" label to the pull request before the workflow can run.`
         );
         return { labelName: undefined, isLabelPresent: false };
@@ -66,8 +70,7 @@ function failIfLabelIsNotPresent(core, context) {
 }
 
 async function removeLabelWhenRequired(core, github, context, labelName) {
-    const requiresReapproval = toBoolean(core.getInput('require-reapproval'));
-    if (requiresReapproval) {
+    if (requiresReapproval(core)) {
         const token = core.getInput('repo-token');
         try {
             await removeLabel({
@@ -96,9 +99,9 @@ function normalizeLabel(inputLabel) {
     return trimmed.length > 0 ? trimmed : CONFIG.defaultLabel;
 }
 
-function toBoolean(inputValue, defaultValue = true) {
-    if (typeof inputValue !== 'string') return defaultValue;
-    return inputValue.trim().toLowerCase() === 'true';
+function requiresReapproval(core) {
+    const value = core.getInput('require-reapproval');
+    return typeof value !== 'string' || value.trim().toLowerCase() !== 'false';
 }
 
 function isLabelAlreadyGoneError(error) {

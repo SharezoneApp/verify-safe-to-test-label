@@ -16,7 +16,7 @@ const scenarios = [
     fixtureFile: 'fork-missing-label.json',
     expectedExitCode: 1,
     expectedOutputParts: [
-      'This event did not add the "safe to test" label.',
+      'Pull request does not have the "safe to test" label.',
     ],
   },
   {
